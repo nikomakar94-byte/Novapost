@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Нова Пошта — Локальний ПК-кабінет</title>
+    <title>Нова Пошта — Локальний ПК-кабінет + Сканер</title>
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css">
     <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
     <style>
@@ -43,7 +43,7 @@
         .field { margin-bottom: 10px; }
         .field label { display: block; font-size: 0.82rem; font-weight: 700; color: #344054; margin-bottom: 4px; }
         .field input, .field select, .field textarea { width: 100%; padding: 9px 12px; border: 1px solid var(--border); border-radius: 9px; font-size: 0.92rem; }
-        .btn-red { background: var(--np-red); color: #fff; border: none; border-radius: 9px; padding: 10px 16px; font-weight: 700; cursor: pointer; }
+        .btn-red { background: var(--np-red); color: #fff; border: none; border-radius: 9px; padding: 10px 16px; font-weight: 700; cursor: pointer; display: inline-flex; align-items: center; gap: 7px; }
         .btn-red:hover { background: var(--np-red-dark); }
         .badge { background: #ecfdf3; color: #067647; padding: 4px 10px; border-radius: 999px; font-size: 0.82rem; font-weight: 700; }
 
@@ -91,11 +91,25 @@
         <div class="topbar">
             <div>
                 <h1>Нова Пошта • Офлайн-керування на ПК</h1>
-                <p style="opacity:0.85; font-size:0.9rem;">с. Дачне, с. Холодна Балка, Україна та світ • Збереження у браузері + JSON</p>
+                <p style="opacity:0.85; font-size:0.9rem;">с. Дачне, с. Холодна Балка, Україна та світ • Сканер штрихкодів (HID)</p>
             </div>
-            <div style="display:flex; gap:8px; align-items:center;">
+            <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
                 <input id="searchTTN" placeholder="Номер ТТН..." value="20450987654321" style="padding:9px 12px; border-radius:9px; border:none; width:210px;">
                 <button class="btn-red" onclick="renderTTN()">Знайти</button>
+            </div>
+            <div id="scannerBar" style="display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin-top:10px; width:100%;">
+                <button class="btn-red" type="button" id="scannerToggle" onclick="toggleScanner()">
+                    <i class="fa-solid fa-barcode"></i> Сканер: увімк.
+                </button>
+                <select id="scanAction" style="padding:9px 11px; border-radius:9px; border:none;">
+                    <option value="find">Тільки знайти ТТН</option>
+                    <option value="Прибуло у відділення / поштомат">Авто: Прибуло у відділення</option>
+                    <option value="Отримано клієнтом">Авто: Отримано клієнтом</option>
+                </select>
+                <button class="btn-red" type="button" style="background:#0d3b2e;" onclick="simulateScan('20450987654321')">
+                    Тест «пік»
+                </button>
+                <span id="scanStatus" style="font-size:0.84rem; opacity:0.9;">Очікую сигнал сканера...</span>
             </div>
         </div>
 
@@ -126,6 +140,10 @@
                 <button class="btn-red" onclick="changeStatus()">Оновити стан</button>
             </div>
             <div class="timeline" id="timeline"></div>
+            <div style="margin-top:14px;">
+                <strong>Останні сканування (штрихкоди):</strong>
+                <div id="scanLog" style="margin-top:6px; font-size:0.86rem; color:var(--muted);">Поки немає сканувань.</div>
+            </div>
         </section>
 
         <section class="card" id="sec-map">
@@ -230,77 +248,69 @@
     }
     renderTTN();
 
-    const POINTS = [
-        { region: 'local', title: 'с. Дачне, Відділення №1', addr: 'вул. Центральна, 44', lat: 46.5975, lng: 30.5256 },
-        { region: 'local', title: 'с. Холодна Балка, Відділення №1', addr: 'вул. Миру, 18', lat: 46.5648, lng: 30.6194 },
-        { region: 'ua', title: 'Одеса, Відділення №15', addr: 'вул. Дерибасівська, 12', lat: 46.4852, lng: 30.7385 },
-        { region: 'ua', title: 'Київ, Відділення №15', addr: 'вул. Велика Васильківська, 100', lat: 50.4272, lng: 30.5179 },
-        { region: 'intl', title: 'Варшава, Nova Post Oddział №1', addr: 'ul. Męcińska 18', lat: 52.2484, lng: 21.0695 },
-        { region: 'intl', title: 'Берлін, Nova Post Filiale №1', addr: 'Charlottenstraße 79/80', lat: 52.5076, lng: 13.3904 },
-        { region: 'intl', title: 'Лондон, Nova Post Branch №1', addr: '372 Old St', lat: 51.5276, lng: -0.0815 },
-        { region: 'intl', title: 'Нью-Йорк, Nova Post Hub №1', addr: '1700 Jerome Ave', lat: 40.8468, lng: -73.9182 }
-    ];
-    const LAYERS = {
-        osm: L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19 }),
-        sat: L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', { maxZoom: 19 }),
-        dark: L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', { maxZoom: 19 })
-    };
-    const map = L.map('map', { center: [46.58, 30.57], zoom: 11, layers: [LAYERS.osm] });
-    let curLayer = LAYERS.osm;
-    const layerGrp = L.layerGroup().addTo(map);
-    function switchLayer() { map.removeLayer(curLayer); curLayer = LAYERS[document.getElementById('layerSel').value]; curLayer.addTo(map); }
-    function renderMap() {
-        const reg = document.getElementById('regSel').value;
-        const list = POINTS.filter(p => reg === 'all' || p.region === reg);
-        layerGrp.clearLayers();
-        const bounds = [];
-        list.forEach(p => { bounds.push([p.lat, p.lng]); L.marker([p.lat, p.lng]).bindPopup(`<strong>${p.title}</strong><br>${p.addr}`).addTo(layerGrp); });
-        document.getElementById('pointsList').innerHTML = list.map(p => `<div class="pt" onclick="map.setView([${p.lat},${p.lng}],13)"><strong>${p.title}</strong><div style="font-size:0.82rem;color:var(--muted);">${p.addr}</div></div>`).join('');
-        if (bounds.length) map.fitBounds(bounds, { padding: [30, 30], maxZoom: 13 });
-    }
-    renderMap();
+    // Сканер штрихкодів (USB/Bluetooth HID)
+    let scannerEnabled = true;
+    let scanBuffer = '';
+    let lastKeyTime = 0;
+    const scanHistory = [];
 
-    function addReview() {
-        const name = document.getElementById('rName').value.trim() || 'Клієнт';
-        const rating = Number(document.getElementById('rRating').value);
-        const text = document.getElementById('rText').value.trim();
-        if (!text) return;
-        const neg = /довго|затрим|пошкод|погано|злам/.test(text.toLowerCase());
-        const sentiment = rating >= 4 && !neg ? 'Позитивний' : (neg || rating <= 2 ? 'Потребує уваги' : 'Нейтральний');
-        const reply = sentiment === 'Позитивний' ? `${name}, дякуємо!` : `${name}, передали звернення у контроль якості.`;
-        state.reviews.unshift({ name, rating, text, sentiment, reply });
-        document.getElementById('rText').value = '';
-        save(); renderReviews();
+    function playBeep(ok = true) {
+        try {
+            const ctx = new (window.AudioContext || window.webkitAudioContext)();
+            const osc = ctx.createOscillator();
+            const gain = ctx.createGain();
+            osc.type = 'sine';
+            osc.frequency.value = ok ? 1480 : 420;
+            gain.gain.value = 0.08;
+            osc.connect(gain);
+            gain.connect(ctx.destination);
+            osc.start();
+            setTimeout(() => { osc.stop(); ctx.close(); }, 110);
+        } catch (_) {}
     }
-    function renderReviews() {
-        const avg = state.reviews.length ? (state.reviews.reduce((a,b)=>a+b.rating,0)/state.reviews.length).toFixed(1) : '0.0';
-        document.getElementById('aiStats').textContent = `Середній рейтинг: ${avg}★ • Відгуків: ${state.reviews.length}`;
-        document.getElementById('revList').innerHTML = state.reviews.map(r => `<div class="rev-item"><strong>${r.name}</strong> • ${'★'.repeat(r.rating)} <span class="badge">${r.sentiment}</span><div style="margin-top:4px;">${r.text}</div><div class="ai-note">ШІ: ${r.reply}</div></div>`).join('');
-    }
-    renderReviews();
 
-    function createEN() {
-        const ttn = '2045' + Math.floor(1000000000 + Math.random() * 9000000000);
-        const from = document.getElementById('nFrom').value;
-        const to = document.getElementById('nTo').value;
-        state.db[ttn] = { route: `${from} → ${to}`, status: 'Створено онлайн', events: [['Зараз', from, 'Очікує відправлення']] };
-        save();
-        document.getElementById('searchTTN').value = ttn;
-        document.getElementById('nOut').textContent = `Створено: ${ttn}`;
+    function toggleScanner() {
+        scannerEnabled = !scannerEnabled;
+        const btn = document.getElementById('scannerToggle');
+        btn.innerHTML = `<i class="fa-solid fa-barcode"></i> Сканер: ${scannerEnabled ? 'увімк.' : 'вимк.'}`;
+        document.getElementById('scanStatus').textContent = scannerEnabled ? 'Очікую сигнал сканера...' : 'Сканер вимкнено';
+    }
+
+    function handleScannedCode(rawCode) {
+        const code = (rawCode || '').replace(/[^\w-]/g, '').trim();
+        if (code.length < 6) return;
+        playBeep(true);
+        document.getElementById('searchTTN').value = code;
         renderTTN();
+
+        const action = document.getElementById('scanAction').value;
+        if (action !== 'find' && state.db[code]) {
+            const loc = document.getElementById('stLoc').value.trim() || 'Сканер ПК';
+            state.db[code].status = action;
+            state.db[code].events.unshift([
+                new Date().toLocaleTimeString('uk-UA', { hour: '2-digit', minute: '2-digit' }),
+                loc,
+                `Скановано штрихкод → ${action}`
+            ]);
+            save();
+            renderTTN();
+        }
+
+        const time = new Date().toLocaleTimeString('uk-UA');
+        scanHistory.unshift(`${time} — <strong>${code}</strong> (${action === 'find' ? 'пошук' : action})`);
+        document.getElementById('scanLog').innerHTML = scanHistory.slice(0, 6).map(x => `<div>${x}</div>`).join('');
+        document.getElementById('scanStatus').textContent = `Зчитано: ${code}`;
     }
 
-    function exportData() {
-        const blob = new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' });
-        const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'nova-poshta-db.json'; a.click();
-    }
-    function importData(e) {
-        const f = e.target.files[0]; if (!f) return;
-        const r = new FileReader();
-        r.onload = () => { state = JSON.parse(r.result); save(); renderTTN(); renderReviews(); };
-        r.readAsText(f);
-    }
-    function resetData() { state = JSON.parse(JSON.stringify(INIT)); save(); renderTTN(); renderReviews(); }
-</script>
-</body>
-</html>
+    function simulateScan(code) { handleScannedCode(code); }
+
+    document.addEventListener('keydown', (e) => {
+        if (!scannerEnabled) return;
+        const tag = document.activeElement?.tagName;
+        const isTypingInField = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
+        const now = Date.now();
+        if (now - lastKeyTime > 120) scanBuffer = '';
+        lastKeyTime = now;
+
+        if (e.key === 'Enter') {
+            if (scanBuffer.length >= 6 && (!isTypingInField || document.activeElement.id ===
